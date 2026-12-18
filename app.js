@@ -30,7 +30,7 @@ const folderItemsInput = document.getElementById("folder-items");
 const folderSaveBtn = document.getElementById("folder-save");
 const folderCancelBtn = document.getElementById("folder-cancel");
 
-/** @type {{id: string, text: string, done: boolean, due: string|null, folderId: string|null, updatedAt: number}[]} */
+/** @type {{id: string, text: string, done: boolean, due: string|null, folderId: string|null, color: "blue"|null, updatedAt: number}[]} */
 let todos = [];
 /** @type {{id: string, name: string, due: string|null, updatedAt: number}[]} */
 let folders = [];
@@ -56,6 +56,7 @@ function normalize(t) {
     done: !!t.done,
     due: t.due || null,
     folderId: t.folderId || null,
+    color: t.color === "blue" ? "blue" : null,
     updatedAt: Number.isFinite(updatedAt) ? updatedAt : 0,
   };
 }
@@ -170,7 +171,8 @@ function dueBadge(due, done) {
 
 function createItem(todo) {
   const li = document.createElement("li");
-  li.className = "todo-item" + (todo.done ? " done" : "");
+  li.className =
+    "todo-item" + (todo.done ? " done" : "") + (todo.color === "blue" ? " blue" : "");
 
   const checkbox = document.createElement("input");
   checkbox.type = "checkbox";
@@ -193,7 +195,16 @@ function createItem(todo) {
   delBtn.setAttribute("aria-label", "削除");
   delBtn.addEventListener("click", () => remove(todo.id));
 
-  li.append(checkbox, body, delBtn);
+  // 文字色を青にする／戻す切り替え
+  const colorBtn = document.createElement("button");
+  colorBtn.className = "color-btn" + (todo.color === "blue" ? " active" : "");
+  colorBtn.textContent = "●";
+  const colorLabel = todo.color === "blue" ? "文字色を元に戻す" : "文字を青色にする";
+  colorBtn.title = colorLabel;
+  colorBtn.setAttribute("aria-label", colorLabel);
+  colorBtn.addEventListener("click", () => toggleColor(todo.id));
+
+  li.append(checkbox, body, colorBtn, delBtn);
   return li;
 }
 
@@ -354,6 +365,17 @@ function toggle(id) {
   }
 }
 
+function toggleColor(id) {
+  const todo = todos.find((t) => t.id === id);
+  if (todo) {
+    todo.color = todo.color === "blue" ? null : "blue";
+    todo.updatedAt = Date.now();
+    save();
+    render();
+    scheduleSync();
+  }
+}
+
 function remove(id) {
   todos = todos.filter((t) => t.id !== id);
   tombstones[id] = Date.now();
@@ -486,11 +508,27 @@ form.addEventListener("submit", (e) => {
   render();
   scheduleSync();
   input.value = "";
-  dateInput.value = "";
+  resetDateToToday();
   input.focus();
 });
 
 clearDoneBtn.addEventListener("click", clearDone);
+
+// 期限欄は今日の日付を既定値にする。
+// 開きっぱなしで日付をまたいだ場合も、未変更なら新しい「今日」に合わせる
+let dateDefault = "";
+function resetDateToToday() {
+  dateDefault = todayYmd();
+  dateInput.value = dateDefault;
+}
+resetDateToToday();
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  if (dateInput.value === dateDefault && dateDefault !== todayYmd()) {
+    resetDateToToday();
+    render(); // 「今日やること」の振り分けも日付に合わせて更新
+  }
+});
 
 // Drive 同期モジュール用のインターフェース
 window.TodoApp = {

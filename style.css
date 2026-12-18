@@ -496,3 +496,37 @@ h1 {
 .folder.collapsed .folder-empty {
   display: none;
 }
+
+/* ---- 文字色（青） ---- */
+
+.todo-item.blue .todo-text {
+  color: #2b6cb0;
+  font-weight: 600;
+}
+
+/* 完了したら取り消し線の灰色を優先（チェックを外せば青に戻る） */
+.todo-item.done.blue .todo-text {
+  color: #a0aec0;
+  font-weight: normal;
+}
+
+.color-btn {
+  border: none;
+  background: transparent;
+  color: #cbd5e0;
+  font-size: 1rem;
+  cursor: pointer;
+  min-width: 36px;
+  min-height: 40px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  transition: background 0.2s, color 0.2s;
+}
+
+.color-btn.active {
+  color: #3182ce;
+}
+
+.color-btn:hover {
+  background: #ebf8ff;
+}
