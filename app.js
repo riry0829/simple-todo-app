@@ -6,6 +6,7 @@ const COLLAPSE_KEY = "simple-todo-collapsed";
 const form = document.getElementById("todo-form");
 const input = document.getElementById("todo-input");
 const dateInput = document.getElementById("todo-date");
+const priorityInput = document.getElementById("todo-priority");
 const todaySection = document.getElementById("today-section");
 const todayFolders = document.getElementById("today-folders");
 const todayList = document.getElementById("today-list");
@@ -30,7 +31,7 @@ const folderItemsInput = document.getElementById("folder-items");
 const folderSaveBtn = document.getElementById("folder-save");
 const folderCancelBtn = document.getElementById("folder-cancel");
 
-/** @type {{id: string, text: string, done: boolean, due: string|null, folderId: string|null, color: "blue"|null, updatedAt: number}[]} */
+/** @type {{id: string, text: string, done: boolean, due: string|null, folderId: string|null, priority: "high"|"mid"|"low"|null, updatedAt: number}[]} */
 let todos = [];
 /** @type {{id: string, name: string, due: string|null, updatedAt: number}[]} */
 let folders = [];
@@ -56,9 +57,22 @@ function normalize(t) {
     done: !!t.done,
     due: t.due || null,
     folderId: t.folderId || null,
-    color: t.color === "blue" ? "blue" : null,
+    priority: normalizePriority(t),
     updatedAt: Number.isFinite(updatedAt) ? updatedAt : 0,
   };
+}
+
+// 重要度。旧版の「青文字（color: blue）」は、同じ青で表示される「低」として引き継ぐ
+const PRIORITIES = {
+  high: "高",
+  mid: "中",
+  low: "低",
+};
+
+function normalizePriority(t) {
+  if (t.priority && PRIORITIES[t.priority]) return t.priority;
+  if (t.color === "blue") return "low";
+  return null;
 }
 
 function normalizeFolder(f) {
@@ -169,10 +183,30 @@ function dueBadge(due, done) {
   return el;
 }
 
+// 重要度の選択欄。選んだ重要度の色で表示され、スマホでは OS の選択画面が開く
+function createPrioritySelect(todo) {
+  const sel = document.createElement("select");
+  sel.className = "prio-select" + (todo.priority ? " prio-" + todo.priority : "");
+  sel.title = "重要度";
+  sel.setAttribute("aria-label", "重要度");
+  const options = [["", "－"], ["high", "高"], ["mid", "中"], ["low", "低"]];
+  for (const [value, label] of options) {
+    const opt = document.createElement("option");
+    opt.value = value;
+    opt.textContent = label;
+    sel.appendChild(opt);
+  }
+  sel.value = todo.priority || "";
+  sel.addEventListener("change", () => setPriority(todo.id, sel.value));
+  return sel;
+}
+
 function createItem(todo) {
   const li = document.createElement("li");
   li.className =
-    "todo-item" + (todo.done ? " done" : "") + (todo.color === "blue" ? " blue" : "");
+    "todo-item" +
+    (todo.done ? " done" : "") +
+    (todo.priority ? " prio-" + todo.priority : "");
 
   const checkbox = document.createElement("input");
   checkbox.type = "checkbox";
@@ -195,16 +229,7 @@ function createItem(todo) {
   delBtn.setAttribute("aria-label", "削除");
   delBtn.addEventListener("click", () => remove(todo.id));
 
-  // 文字色を青にする／戻す切り替え
-  const colorBtn = document.createElement("button");
-  colorBtn.className = "color-btn" + (todo.color === "blue" ? " active" : "");
-  colorBtn.textContent = "●";
-  const colorLabel = todo.color === "blue" ? "文字色を元に戻す" : "文字を青色にする";
-  colorBtn.title = colorLabel;
-  colorBtn.setAttribute("aria-label", colorLabel);
-  colorBtn.addEventListener("click", () => toggleColor(todo.id));
-
-  li.append(checkbox, body, colorBtn, delBtn);
+  li.append(checkbox, body, createPrioritySelect(todo), delBtn);
   return li;
 }
 
@@ -333,13 +358,14 @@ function render() {
     todos.length === 0 ? "" : `残り ${remaining} 件 / 全 ${todos.length} 件`;
 }
 
-function addTodo(text, due, folderId) {
+function addTodo(text, due, folderId, priority) {
   todos.push({
     id: uid(),
     text,
     done: false,
     due: due || null,
     folderId: folderId || null,
+    priority: PRIORITIES[priority] ? priority : null,
     updatedAt: Date.now(),
   });
 }
@@ -365,10 +391,10 @@ function toggle(id) {
   }
 }
 
-function toggleColor(id) {
+function setPriority(id, priority) {
   const todo = todos.find((t) => t.id === id);
   if (todo) {
-    todo.color = todo.color === "blue" ? null : "blue";
+    todo.priority = PRIORITIES[priority] ? priority : null;
     todo.updatedAt = Date.now();
     save();
     render();
@@ -435,7 +461,7 @@ function openPanel(folderId) {
     folderPanelTitle.textContent = "新しいフォルダ";
     folderSaveBtn.textContent = "作成";
     folderNameInput.value = "";
-    folderDueInput.value = "";
+    folderDueInput.value = todayYmd();
   } else {
     const folder = folders.find((f) => f.id === folderId);
     folderPanelTitle.textContent = `「${folder ? folder.name : ""}」に追加`;
@@ -503,12 +529,13 @@ form.addEventListener("submit", (e) => {
   e.preventDefault();
   const text = input.value.trim();
   if (!text) return;
-  addTodo(text, dateInput.value, null);
+  addTodo(text, dateInput.value, null, priorityInput.value);
   save();
   render();
   scheduleSync();
   input.value = "";
   resetDateToToday();
+  priorityInput.value = "";
   input.focus();
 });
 

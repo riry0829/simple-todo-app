@@ -1,5 +1,5 @@
 // オフラインで動かすための簡易キャッシュ（アプリシェル）
-const CACHE = "simple-todo-v7";
+const CACHE = "simple-todo-v8";
 const ASSETS = [
   ".",
   "index.html",
