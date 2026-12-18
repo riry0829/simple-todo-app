@@ -1,5 +1,5 @@
 // オフラインで動かすための簡易キャッシュ（アプリシェル）
-const CACHE = "simple-todo-v8";
+const CACHE = "simple-todo-v9";
 const ASSETS = [
   ".",
   "index.html",
@@ -36,9 +36,19 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   // 同一オリジンのみ対象。Google API / GIS 等の外部通信はそのまま素通し。
-  if (new URL(event.request.url).origin !== self.location.origin) return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // ページ以外（JS・CSS 等）は、ブラウザの HTTP キャッシュに古い版が残っていても
+  // 毎回サーバーに更新の有無を確認する（変更がなければ 304 で軽く済む）。
+  // これで公開した修正が、次に開いたときに確実に反映される。
+  const req =
+    event.request.mode === "navigate"
+      ? event.request
+      : new Request(url.href, { cache: "no-cache", credentials: "same-origin" });
+
   event.respondWith(
-    fetch(event.request)
+    fetch(req)
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((cache) => cache.put(event.request, copy));

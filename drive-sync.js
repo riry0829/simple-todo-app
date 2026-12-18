@@ -6,18 +6,21 @@
   const FILE_NAME = "todos.json";
   const AUTO_KEY = "simple-todo-drive-auto"; // この端末で同期を有効にしたか
   const PENDING_KEY = "simple-todo-drive-pending"; // 未送信のローカル変更があるか
+  const TOKEN_KEY = "simple-todo-drive-token"; // アクセス権（約1時間有効）を開き直しても使えるよう保存
+  const HINT_KEY = "simple-todo-drive-hint"; // 自動取り直しで使うアカウント（メールアドレス）
+  const SILENT_AT_KEY = "simple-todo-drive-silent-at"; // 自動取り直しを最後に試した時刻
+  const STATE_KEY = "simple-todo-oauth-state"; // リダイレクトのなりすまし対策（sessionStorage）
 
   const POLL_MS = 60 * 1000; // 定期的に相手端末の変更を取りに行く間隔
   const MIN_INTERVAL_MS = 5000; // 連続同期の最短間隔（イベントの重複発火よけ）
-  const SILENT_RETRY_MS = 5 * 60 * 1000; // 無音ログイン失敗後、再試行するまで
+  const SILENT_REDIRECT_GAP_MS = 10 * 60 * 1000; // 自動取り直しの最短間隔（失敗時のループ防止）
   const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 削除記録の保持期間
 
   let tokenClient = null;
   let accessToken = null;
   let tokenExpiry = 0;
   let enabled = localStorage.getItem(AUTO_KEY) === "1"; // 同期を使う設定
-  let needsLogin = false; // 無音でトークンが取れず、手動ログインが要る状態
-  let lastSilentFail = 0;
+  let needsLogin = false; // 有効なアクセス権がなく、手動ログインが要る状態
   let lastSyncAt = 0;
   let busy = false;
   let rerun = false; // 同期中に来た変更を取りこぼさないためのフラグ
@@ -37,6 +40,129 @@
   }
 
   const els = {};
+
+  // Google から戻ってきたとき、URL の # 以降にアクセス権が付いてくる。
+  // ほかの処理より先に取り出して、URL からはすぐ消す（履歴や共有に残さない）
+  const redirectResult = consumeRedirectResult();
+
+  function consumeRedirectResult() {
+    if (!location.hash || location.hash.length < 2) return null;
+    const p = new URLSearchParams(location.hash.slice(1));
+    if (!p.has("access_token") && !p.has("error")) return null;
+    history.replaceState(null, "", location.pathname + location.search);
+    const expected = sessionStorage.getItem(STATE_KEY);
+    sessionStorage.removeItem(STATE_KEY);
+    if (!expected || p.get("state") !== expected) return { error: "state_mismatch" };
+    if (p.get("error")) return { error: p.get("error") };
+    return {
+      token: p.get("access_token"),
+      expiresIn: Number(p.get("expires_in")) || 3600,
+    };
+  }
+
+  function saveToken(token, expiresInSec) {
+    accessToken = token;
+    tokenExpiry = Date.now() + expiresInSec * 1000;
+    localStorage.setItem(
+      TOKEN_KEY,
+      JSON.stringify({ token: accessToken, expiry: tokenExpiry })
+    );
+  }
+
+  function loadStoredToken() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(TOKEN_KEY));
+      if (raw && raw.token && raw.expiry > Date.now()) {
+        accessToken = raw.token;
+        tokenExpiry = raw.expiry;
+      }
+    } catch {
+      /* 壊れていたら使わない */
+    }
+  }
+
+  function clearToken() {
+    accessToken = null;
+    tokenExpiry = 0;
+    localStorage.removeItem(TOKEN_KEY);
+  }
+
+  function hasValidToken() {
+    return !!accessToken && Date.now() < tokenExpiry - 60000;
+  }
+
+  // 入力の途中なら、画面ごと移動する自動取り直しはしない（書きかけが消えるため）
+  function isEditing() {
+    const input = document.getElementById("todo-input");
+    const panel = document.getElementById("folder-panel");
+    return (
+      (input && input.value.trim() !== "") ||
+      (panel && !panel.classList.contains("hidden"))
+    );
+  }
+
+  function canSilentRedirect() {
+    if (window.GOOGLE_SILENT_REDIRECT !== true) return false;
+    if (!navigator.onLine || document.visibilityState !== "visible") return false;
+    if (isEditing()) return false;
+    const last = Number(localStorage.getItem(SILENT_AT_KEY) || 0);
+    return Date.now() - last > SILENT_REDIRECT_GAP_MS;
+  }
+
+  // 期限切れのアクセス権を、画面を出さずに取り直す。
+  // ポップアップはタップなしだとブラウザにブロックされるので、
+  // ページごと Google へ移動し、すぐ戻ってくる方式（prompt=none）を使う。
+  function startSilentRedirect() {
+    const buf = new Uint8Array(16);
+    crypto.getRandomValues(buf);
+    const state = Array.from(buf, (b) => b.toString(16).padStart(2, "0")).join("");
+    sessionStorage.setItem(STATE_KEY, state);
+    localStorage.setItem(SILENT_AT_KEY, String(Date.now()));
+
+    const params = new URLSearchParams({
+      client_id: window.GOOGLE_CLIENT_ID,
+      redirect_uri: new URL(".", location.href).href,
+      response_type: "token",
+      scope: SCOPE,
+      prompt: "none",
+      include_granted_scopes: "true",
+      state,
+    });
+    const hint = localStorage.getItem(HINT_KEY);
+    if (hint) params.set("login_hint", hint);
+
+    setStatus("ログイン情報を更新中…");
+    location.replace("https://accounts.google.com/o/oauth2/v2/auth?" + params);
+  }
+
+  // 複数の Google アカウントにログインしている端末でも自動取り直しが
+  // 正しいアカウントを選べるよう、接続したアカウントを覚えておく
+  async function rememberAccount(token) {
+    if (localStorage.getItem(HINT_KEY)) return;
+    try {
+      const res = await api(
+        "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)",
+        {},
+        token
+      );
+      const data = await res.json();
+      if (data.user && data.user.emailAddress) {
+        localStorage.setItem(HINT_KEY, data.user.emailAddress);
+      }
+    } catch (e) {
+      console.warn("account hint unavailable", e);
+    }
+  }
+
+  function markNeedsLogin() {
+    needsLogin = true;
+    setStatus(
+      isPending()
+        ? "🔑 再ログインが必要です（未送信の変更は保持）"
+        : "🔑 再ログインが必要です（タップ）"
+    );
+    updateButtons();
+  }
 
   function isPending() {
     return localStorage.getItem(PENDING_KEY) === "1";
@@ -94,13 +220,28 @@
       return;
     }
 
+    loadStoredToken();
+    if (redirectResult && redirectResult.token) {
+      saveToken(redirectResult.token, redirectResult.expiresIn);
+    } else if (redirectResult && redirectResult.error) {
+      // 自動取り直しに失敗（Google のログインが切れている等）。手動ログインを待つ
+      console.warn("silent re-auth failed:", redirectResult.error);
+      needsLogin = true;
+    }
+
     updateButtons();
     setStatus(enabled ? "同期の準備中…" : "未接続");
 
+    registerTriggers();
+
+    // 以前接続していた端末なら、起動時に自動で同期する
+    if (enabled) sync(false, { allowRedirect: !needsLogin });
+
+    // Google のログイン部品は「再ログイン」ボタン用。読み込みは同期と並行で行う
     try {
       await waitForGoogle();
     } catch {
-      setStatus("Google の読み込みに失敗（オフライン？）");
+      if (!hasValidToken()) setStatus("Google の読み込みに失敗（オフライン？）");
       return;
     }
 
@@ -112,8 +253,7 @@
           settleAuth(false, resp);
           return;
         }
-        accessToken = resp.access_token;
-        tokenExpiry = Date.now() + (resp.expires_in || 3600) * 1000;
+        saveToken(resp.access_token, resp.expires_in || 3600);
         settleAuth(true, accessToken);
       },
       // ポップアップが閉じられた/ブロックされた等はこちらに来る
@@ -122,22 +262,21 @@
       },
     });
 
-    registerTriggers();
-
-    // 以前接続していた端末なら、起動時に自動で同期を試みる
-    if (enabled) sync(false);
   }
 
   // 相手端末の変更を取りに行くきっかけ。
   // 「自分が編集したとき」だけだと片方向にしか流れないので、
   // 画面に戻ったとき・オンライン復帰時・一定時間ごとにも引きに行く。
   function registerTriggers() {
+    // 画面に戻ってきた瞬間は操作の途中ではないので、自動取り直し（画面移動）を許可する
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") sync(false);
+      if (document.visibilityState === "visible") sync(false, { allowRedirect: true });
+    });
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted) sync(false, { allowRedirect: true });
     });
     window.addEventListener("focus", () => sync(false));
     window.addEventListener("online", () => sync(false));
-    window.addEventListener("pageshow", () => sync(false));
 
     clearInterval(pollTimer);
     pollTimer = setInterval(() => {
@@ -148,15 +287,14 @@
 
   function getToken(interactive) {
     return new Promise((resolve, reject) => {
-      if (accessToken && Date.now() < tokenExpiry - 60000) {
-        return resolve(accessToken);
-      }
-      if (!tokenClient) return reject(new Error("no-client"));
+      if (hasValidToken()) return resolve(accessToken);
+      if (!interactive) return reject({ type: "no_token" });
+      if (!tokenClient) return reject(new Error("Google の読み込み待ち"));
 
       // 万一どのコールバックも呼ばれなくても固まらないよう保険のタイムアウト
       const watchdog = setTimeout(
         () => settleAuth(false, { type: "timeout" }),
-        interactive ? 90000 : 15000
+        90000
       );
 
       authResolve = (token) => {
@@ -169,8 +307,9 @@
       };
 
       try {
-        // interactive: 必要なら同意画面 / silent: 'none' で無音取得
-        tokenClient.requestAccessToken({ prompt: interactive ? "" : "none" });
+        // タップ直後なのでポップアップは開ける。同意済みなら一瞬で閉じる
+        const hint = localStorage.getItem(HINT_KEY);
+        tokenClient.requestAccessToken(hint ? { prompt: "", hint } : { prompt: "" });
       } catch (e) {
         settleAuth(false, e);
       }
@@ -311,19 +450,27 @@
     });
   }
 
-  async function sync(interactive) {
+  async function sync(interactive, opts) {
+    const allowRedirect = !!(opts && opts.allowRedirect);
     if (busy) {
       rerun = true;
       return;
     }
     if (!interactive) {
-      if (!enabled || !tokenClient) return;
+      if (!enabled) return;
       if (!navigator.onLine) {
         setStatus("📴 オフライン（未送信の変更は保持）");
         return;
       }
-      // 無音ログインに失敗した直後は連打しない（ユーザーのタップを待つ）
-      if (needsLogin && Date.now() - lastSilentFail < SILENT_RETRY_MS) return;
+      if (!hasValidToken()) {
+        // アクセス権が切れている。開き直し／画面に戻った直後なら自動で取り直す
+        if (allowRedirect && canSilentRedirect()) {
+          startSilentRedirect();
+        } else {
+          markNeedsLogin();
+        }
+        return;
+      }
       // 未送信の変更がなければ、短時間の重複発火は無視する
       if (Date.now() - lastSyncAt < MIN_INTERVAL_MS && !isPending()) return;
     }
@@ -339,7 +486,6 @@
         // 認可が取れない ＝ 通信の失敗ではなくログインの問題として扱う
         console.warn("auth error", e);
         needsLogin = true;
-        lastSilentFail = Date.now();
         setStatus(
           interactive
             ? "⚠️ ログインできませんでした"
@@ -347,6 +493,7 @@
         );
         return;
       }
+      rememberAccount(token);
 
       setStatus("同期中…");
       const ids = await findFiles(token);
@@ -382,11 +529,8 @@
       console.warn("sync error", e);
       if (e && (e.status === 401 || e.status === 403)) {
         // トークンが失効している。次回は取り直す
-        accessToken = null;
-        tokenExpiry = 0;
-        needsLogin = true;
-        lastSilentFail = Date.now();
-        setStatus("🔑 再ログインが必要です（タップ）");
+        clearToken();
+        markNeedsLogin();
       } else {
         const detail =
           (e && (e.message || e.error || e.type || e.error_description)) || "不明";
@@ -422,11 +566,12 @@
         /* noop */
       }
     }
-    accessToken = null;
-    tokenExpiry = 0;
+    clearToken();
     enabled = false;
     needsLogin = false;
     localStorage.removeItem(AUTO_KEY);
+    localStorage.removeItem(HINT_KEY);
+    localStorage.removeItem(SILENT_AT_KEY);
     updateButtons();
     setStatus("切断しました");
   }

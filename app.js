@@ -144,6 +144,15 @@ function scheduleSync() {
   if (window.DriveSync) window.DriveSync.scheduleSync();
 }
 
+// 並び順：重要度の高い順（高→中→低→なし）、同じ重要度の中では期限の早い順
+const PRIORITY_RANK = { high: 0, mid: 1, low: 2 };
+function byPriorityThenDue(a, b) {
+  const ra = a.priority in PRIORITY_RANK ? PRIORITY_RANK[a.priority] : 3;
+  const rb = b.priority in PRIORITY_RANK ? PRIORITY_RANK[b.priority] : 3;
+  if (ra !== rb) return ra - rb;
+  return byDue(a, b);
+}
+
 // 期限ありを日付の昇順に、期限なしは末尾に並べる
 function byDue(a, b) {
   if (a.due && b.due) return a.due < b.due ? -1 : a.due > b.due ? 1 : 0;
@@ -234,7 +243,7 @@ function createItem(todo) {
 }
 
 function itemsOf(folderId) {
-  return todos.filter((t) => t.folderId === folderId).sort(byDue);
+  return todos.filter((t) => t.folderId === folderId).sort(byPriorityThenDue);
 }
 
 function createFolderBlock(folder) {
@@ -326,11 +335,11 @@ function render() {
   const loose = todos.filter((t) => !t.folderId);
   const todayLoose = loose
     .filter((t) => !t.done && t.due && isToday(t.due))
-    .sort(byDue);
+    .sort(byPriorityThenDue);
   const activeLoose = loose
     .filter((t) => !t.done && !(t.due && isToday(t.due)))
-    .sort(byDue);
-  const doneLoose = loose.filter((t) => t.done).sort(byDue);
+    .sort(byPriorityThenDue);
+  const doneLoose = loose.filter((t) => t.done).sort(byPriorityThenDue);
 
   for (const f of todayFolderList) todayFolders.appendChild(createFolderBlock(f));
   for (const t of todayLoose) todayList.appendChild(createItem(t));
