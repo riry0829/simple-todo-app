@@ -14,4 +14,4 @@ window.GOOGLE_CLIENT_ID = "756285152087-c22pt7s1nnpvep30nsgs4tr9k1oq39o4.apps.go
 // このアプリの URL（例: https://riry0829.github.io/simple-todo-app/）を
 // 登録してから true にしてください。未登録のまま true にすると、
 // Google のエラー画面（redirect_uri_mismatch）で止まります。
-window.GOOGLE_SILENT_REDIRECT = false;
+window.GOOGLE_SILENT_REDIRECT = true;
