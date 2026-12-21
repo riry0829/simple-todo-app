@@ -40,9 +40,6 @@ let tombstones = {};
 /** 折りたたみ中のフォルダ id */
 let collapsed = new Set();
 
-loadState();
-loadCollapsed();
-
 function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
@@ -104,7 +101,8 @@ function loadState() {
       folders = [];
       tombstones = {};
     }
-  } catch {
+  } catch (e) {
+    console.error("保存データの読み込みに失敗しました", e);
     todos = [];
     folders = [];
     tombstones = {};
@@ -192,6 +190,46 @@ function dueBadge(due, done) {
   return el;
 }
 
+// 期限の表示をタップするとカレンダーが開き、日付を変えられる。
+// 期限がないときは「＋期限」を出す（showAdd が true のとき）。
+// 見えない date 入力を表示の上に重ねているので、スマホでは OS のカレンダーが開く。
+function createDueEditor(due, done, onChange, showAdd) {
+  if (!due && !showAdd) return null;
+  const wrap = document.createElement("label");
+  wrap.className = "due-edit";
+  wrap.title = due ? "タップして期限を変更" : "期限を付ける";
+
+  let shown;
+  if (due) {
+    shown = dueBadge(due, done);
+  } else {
+    shown = document.createElement("span");
+    shown.className = "todo-due due-add";
+    shown.textContent = "📅＋期限";
+  }
+
+  const input = document.createElement("input");
+  input.type = "date";
+  input.className = "due-edit-input";
+  input.value = due || "";
+  input.setAttribute("aria-label", due ? "期限を変更" : "期限を付ける");
+  // PC のブラウザでは、入力欄を押しただけではカレンダーが開かないことがあるので明示的に開く
+  input.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (typeof input.showPicker === "function") {
+      try {
+        input.showPicker();
+      } catch (_) {
+        /* 対応していないブラウザはそのまま */
+      }
+    }
+  });
+  input.addEventListener("change", () => onChange(input.value || null));
+
+  wrap.append(shown, input);
+  return wrap;
+}
+
 // 重要度の選択欄。選んだ重要度の色で表示され、スマホでは OS の選択画面が開く
 function createPrioritySelect(todo) {
   const sel = document.createElement("select");
@@ -230,7 +268,14 @@ function createItem(todo) {
   span.textContent = todo.text;
   body.appendChild(span);
 
-  if (todo.due) body.appendChild(dueBadge(todo.due, todo.done));
+  // フォルダ外の未完了タスクには、期限がなくても「＋期限」を出す
+  const dueEl = createDueEditor(
+    todo.due,
+    todo.done,
+    (v) => setDue(todo.id, v),
+    !todo.done && !todo.folderId
+  );
+  if (dueEl) body.appendChild(dueEl);
 
   const delBtn = document.createElement("button");
   delBtn.className = "delete-btn";
@@ -270,9 +315,6 @@ function createFolderBlock(folder) {
   openArea.className = "folder-open-area";
   openArea.setAttribute("aria-label", isCollapsed ? "展開する" : "折りたたむ");
   openArea.append(toggleBtn, name);
-  if (folder.due) {
-    openArea.appendChild(dueBadge(folder.due, items.length > 0 && doneN === items.length));
-  }
   openArea.addEventListener("click", () => {
     if (collapsed.has(folder.id)) collapsed.delete(folder.id);
     else collapsed.add(folder.id);
@@ -301,7 +343,15 @@ function createFolderBlock(folder) {
   delBtn.setAttribute("aria-label", "フォルダを削除");
   delBtn.addEventListener("click", () => removeFolder(folder.id));
 
-  head.append(openArea, progress, addBtn, delBtn);
+  const folderDue = createDueEditor(
+    folder.due,
+    items.length > 0 && doneN === items.length,
+    (v) => setFolderDue(folder.id, v),
+    true
+  );
+  head.append(openArea);
+  if (folderDue) head.appendChild(folderDue);
+  head.append(progress, addBtn, delBtn);
   li.appendChild(head);
 
   if (items.length === 0) {
@@ -405,6 +455,28 @@ function setPriority(id, priority) {
   if (todo) {
     todo.priority = PRIORITIES[priority] ? priority : null;
     todo.updatedAt = Date.now();
+    save();
+    render();
+    scheduleSync();
+  }
+}
+
+function setDue(id, due) {
+  const todo = todos.find((t) => t.id === id);
+  if (todo && (todo.due || null) !== (due || null)) {
+    todo.due = due || null;
+    todo.updatedAt = Date.now();
+    save();
+    render();
+    scheduleSync();
+  }
+}
+
+function setFolderDue(id, due) {
+  const folder = folders.find((f) => f.id === id);
+  if (folder && (folder.due || null) !== (due || null)) {
+    folder.due = due || null;
+    folder.updatedAt = Date.now();
     save();
     render();
     scheduleSync();
@@ -583,4 +655,8 @@ window.TodoApp = {
   },
 };
 
+// 読み込みは、ファイル内のすべての定数（重要度の一覧など）が用意できてから行う。
+// 先に呼ぶと定数が未定義のまま例外になり、保存済みのタスクが読めず空で始まってしまう。
+loadState();
+loadCollapsed();
 render();

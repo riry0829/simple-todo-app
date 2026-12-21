@@ -247,6 +247,52 @@ h1 {
   color: #a0aec0;
 }
 
+/* 期限の表示を押すとカレンダーが開く（透明な日付入力を上に重ねている） */
+.due-edit {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  flex-shrink: 0;
+  min-height: 28px;
+  border-radius: 6px;
+  padding: 2px 8px;
+  margin: -2px 0 -2px -8px;
+  cursor: pointer;
+}
+
+.due-edit:hover {
+  background: #edf2f7;
+}
+
+.due-edit .todo-due {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.due-edit .due-add {
+  color: #a0aec0;
+  text-decoration: none;
+}
+
+.due-edit-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  font-size: 16px; /* iPhone で拡大されないように */
+}
+
+.folder-head .due-edit {
+  align-self: center;
+  margin-left: 0;
+}
+
 .delete-btn {
   border: none;
   background: transparent;
