@@ -11,6 +11,11 @@ const todaySection = document.getElementById("today-section");
 const todayFolders = document.getElementById("today-folders");
 const todayList = document.getElementById("today-list");
 const todayCount = document.getElementById("today-count");
+const topRow = document.getElementById("top-row");
+const overdueSection = document.getElementById("overdue-section");
+const overdueFolders = document.getElementById("overdue-folders");
+const overdueList = document.getElementById("overdue-list");
+const overdueCount = document.getElementById("overdue-count");
 const activeFolders = document.getElementById("active-folders");
 const activeList = document.getElementById("active-list");
 const doneList = document.getElementById("done-list");
@@ -372,27 +377,46 @@ function createFolderBlock(folder) {
 function render() {
   todayFolders.innerHTML = "";
   todayList.innerHTML = "";
+  overdueFolders.innerHTML = "";
+  overdueList.innerHTML = "";
   activeFolders.innerHTML = "";
   activeList.innerHTML = "";
   doneList.innerHTML = "";
 
-  // 期限が今日のフォルダは「今日やること」へ、それ以外は「未完了」へ
+  // フォルダの振り分け: 期限が今日 →「今日やること」、
+  // 期限を過ぎて未完了の項目が残っている（または空）→「期限切れ」、それ以外 →「未完了」
+  const folderDone = (f) => {
+    const items = itemsOf(f.id);
+    return items.length > 0 && items.every((t) => t.done);
+  };
+  const folderBucket = (f) => {
+    if (f.due && isToday(f.due)) return "today";
+    if (f.due && isOverdue(f.due) && !folderDone(f)) return "overdue";
+    return "other";
+  };
   const sortedFolders = [...folders].sort(byDue);
-  const todayFolderList = sortedFolders.filter((f) => f.due && isToday(f.due));
-  const otherFolderList = sortedFolders.filter((f) => !(f.due && isToday(f.due)));
+  const todayFolderList = sortedFolders.filter((f) => folderBucket(f) === "today");
+  const overdueFolderList = sortedFolders.filter((f) => folderBucket(f) === "overdue");
+  const otherFolderList = sortedFolders.filter((f) => folderBucket(f) === "other");
 
-  // フォルダに属さないタスクだけが、今日／未完了／完了の3カラムに並ぶ
+  // フォルダに属さないタスクの振り分け（未完了のものだけが今日／期限切れに入る）
   const loose = todos.filter((t) => !t.folderId);
-  const todayLoose = loose
-    .filter((t) => !t.done && t.due && isToday(t.due))
-    .sort(byPriorityThenDue);
-  const activeLoose = loose
-    .filter((t) => !t.done && !(t.due && isToday(t.due)))
-    .sort(byPriorityThenDue);
-  const doneLoose = loose.filter((t) => t.done).sort(byPriorityThenDue);
+  const looseBucket = (t) => {
+    if (t.done) return "done";
+    if (t.due && isToday(t.due)) return "today";
+    if (t.due && isOverdue(t.due)) return "overdue";
+    return "active";
+  };
+  const pick = (b) => loose.filter((t) => looseBucket(t) === b).sort(byPriorityThenDue);
+  const todayLoose = pick("today");
+  const overdueLoose = pick("overdue");
+  const activeLoose = pick("active");
+  const doneLoose = pick("done");
 
   for (const f of todayFolderList) todayFolders.appendChild(createFolderBlock(f));
   for (const t of todayLoose) todayList.appendChild(createItem(t));
+  for (const f of overdueFolderList) overdueFolders.appendChild(createFolderBlock(f));
+  for (const t of overdueLoose) overdueList.appendChild(createItem(t));
   for (const f of otherFolderList) activeFolders.appendChild(createFolderBlock(f));
   for (const t of activeLoose) activeList.appendChild(createItem(t));
   for (const t of doneLoose) doneList.appendChild(createItem(t));
@@ -401,11 +425,16 @@ function render() {
   const undoneIn = (list) =>
     list.reduce((n, f) => n + itemsOf(f.id).filter((t) => !t.done).length, 0);
   const todayN = todayLoose.length + undoneIn(todayFolderList);
+  const overdueN = overdueLoose.length + undoneIn(overdueFolderList);
   const activeN = activeLoose.length + undoneIn(otherFolderList);
 
-  todaySection.style.display =
-    todayFolderList.length === 0 && todayLoose.length === 0 ? "none" : "block";
+  const showToday = todayFolderList.length > 0 || todayLoose.length > 0;
+  const showOverdue = overdueFolderList.length > 0 || overdueLoose.length > 0;
+  todaySection.style.display = showToday ? "" : "none";
+  overdueSection.style.display = showOverdue ? "" : "none";
+  topRow.style.display = showToday || showOverdue ? "" : "none";
   todayCount.textContent = todayN;
+  overdueCount.textContent = overdueN;
   activeEmpty.style.display =
     otherFolderList.length === 0 && activeLoose.length === 0 ? "block" : "none";
   doneEmpty.style.display = doneLoose.length === 0 ? "block" : "none";

@@ -90,13 +90,24 @@
       </div>
     </div>
 
-    <section id="today-section" class="today-section">
-      <h2 class="today-title">
-        🔥 今日やること <span id="today-count" class="badge today-badge"></span>
-      </h2>
-      <ul id="today-folders" class="folder-list"></ul>
-      <ul id="today-list" class="todo-list"></ul>
-    </section>
+    <!-- 「今日やること」と「期限切れ」を横に並べる（片方だけのときは全幅） -->
+    <div id="top-row" class="top-row">
+      <section id="today-section" class="today-section">
+        <h2 class="today-title">
+          🔥 今日やること <span id="today-count" class="badge today-badge"></span>
+        </h2>
+        <ul id="today-folders" class="folder-list"></ul>
+        <ul id="today-list" class="todo-list"></ul>
+      </section>
+
+      <section id="overdue-section" class="overdue-section">
+        <h2 class="overdue-title">
+          ⚠️ 期限切れ <span id="overdue-count" class="badge overdue-badge"></span>
+        </h2>
+        <ul id="overdue-folders" class="folder-list"></ul>
+        <ul id="overdue-list" class="todo-list"></ul>
+      </section>
+    </div>
 
     <div class="columns">
       <section class="column">

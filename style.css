@@ -127,12 +127,42 @@ h1 {
   background: #5a67d8;
 }
 
+/* 今日やること／期限切れ: 表示されているものだけが等分に横並びになる */
+.top-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 20px;
+  margin-bottom: 20px;
+}
+
 .today-section {
   background: #fffaf0;
   border: 2px solid #f6ad55;
   border-radius: 12px;
   padding: 14px 16px;
-  margin-bottom: 20px;
+  min-width: 0;
+}
+
+.overdue-section {
+  background: #fff5f5;
+  border: 2px solid #fc8181;
+  border-radius: 12px;
+  padding: 14px 16px;
+  min-width: 0;
+}
+
+.overdue-title {
+  font-size: 1rem;
+  color: #c53030;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.badge.overdue-badge {
+  background: #e53e3e;
 }
 
 .today-title {
@@ -144,7 +174,7 @@ h1 {
   gap: 6px;
 }
 
-.today-badge {
+.badge.today-badge {
   background: #ed8936;
 }
 
@@ -194,6 +224,11 @@ h1 {
 @media (max-width: 560px) {
   .columns {
     grid-template-columns: 1fr;
+  }
+  .top-row {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    gap: 14px;
   }
 }
 
